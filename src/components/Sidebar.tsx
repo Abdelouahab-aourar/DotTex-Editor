@@ -18,25 +18,32 @@ export const Sidebar = ({ selected, setSelected, collapsePanel, expandPanel, exp
         }
     };
     const navItems = [
-        { id: 0, activeIcon: FolderOpen, inactiveIcon: Folder },
-        { id: 1, activeIcon: Search, inactiveIcon: Search },
+        { id: 0, label: "Explorer", activeIcon: FolderOpen, inactiveIcon: Folder },
+        { id: 1, label: "Search", activeIcon: Search, inactiveIcon: Search },
     ];
     return (
         <aside className="w-15 h-full bg-background border-r border-border flex flex-col space-y-3 items-center">
             {
-                navItems.map((item, key) => {
+                navItems.map((item) => {
                     const isSelected = selected === item.id;
                     const IconTag = (isSelected) ? item.activeIcon : item.inactiveIcon;
 
                     return (
-                        <div key={key} className={`px-2 py-3 ${isSelected ? "border-l-2 border-l-blue-500" : "border-l-2 border-l-transparent"} border-r-2 border-r-transparent flex items-center justify-center`}>
+                        <button
+                            key={item.id}
+                            type="button"
+                            title={item.label}
+                            aria-label={item.label}
+                            aria-pressed={isSelected}
+                            onClick={() => handleIconClick(item.id)}
+                            className={`px-2 py-3 hover:cursor-pointer ${isSelected ? "border-l-2 border-l-blue-500" : "border-l-2 border-l-transparent"} border-r-2 border-r-transparent flex items-center justify-center`}
+                        >
                             <IconTag
                                 size={28}
                                 strokeWidth={2}
-                                className={`hover:cursor-pointer hover:text-text transition-all ${isSelected ? "text-text" : "text-stroke"}`}
-                                onClick={() => handleIconClick(item.id)}
+                                className={`transition-all ${isSelected ? "text-text" : "text-stroke hover:text-text"}`}
                             />
-                        </div>
+                        </button>
                     );
                 })
             }

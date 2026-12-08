@@ -17,13 +17,15 @@ import { useTectonicLogs } from "./hooks/useTectonicLogs";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { message } from "@tauri-apps/plugin-dialog";
 import { useProjectActions } from "./utils/useProjectActions";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 function App() {
   const { handleOpen, handleCreate, closeProject, buildPDF } = useProjectActions()
   const [selected, setSelected] = useState<number | null>(null);
-  const { isProjectOpen, mainFilePath, setProjectOpen, setMainFilePath, setMainFileName, setFolderTree } = useFileStore();
+  const { isProjectOpen, mainFilePath, loadedFilePath, setProjectOpen, setMainFilePath, setMainFileName, setFolderTree, setLoadedFilePath } = useFileStore();
   const lastSelected = useRef<number | null>(0);
   const expandMethod = useRef<"click" | "drag" | null>(null);
   const { setEditor, content, setContent, getContent } = useEditorStore();
+  const saveErrorShown = useRef(false);
   const ref = usePanelRef();
   const consoleRef = usePanelRef();
   const toggleConsole = () => {
@@ -153,16 +155,30 @@ function App() {
     setEditor(editor);
   };
   useEffect(() => {
+    let cancelled = false;
+    saveErrorShown.current = false;
+
     const loadFile = async () => {
+      if (!mainFilePath) return;
       try {
         const fileData = await readTextFile(mainFilePath);
+        if (cancelled) return;
         setContent(fileData);
+        // Mark this path as loaded only once its contents are in the editor,
+        // so the debounced autosave below cannot write stale content into a
+        // freshly opened file.
+        setLoadedFilePath(mainFilePath);
       } catch (error) {
+        if (cancelled) return;
         await message("Failed to load file: " + error, { title: 'DotTex', kind: 'error' });
       }
     };
-    if (mainFilePath) loadFile();
-  }, [mainFilePath]);
+    loadFile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mainFilePath, setContent, setLoadedFilePath]);
   useEffect(() => {
     const handleOpenOnStartup = async () => {
       const tree = await OpenProjectOnStartup()
@@ -174,39 +190,81 @@ function App() {
       }
     }
     handleOpenOnStartup();
-  }, []);
+  }, [setFolderTree, setProjectOpen, setMainFilePath, setMainFileName]);
   useEffect(() => {
-    if (!mainFilePath) return;
+    if (!mainFilePath || loadedFilePath !== mainFilePath) return;
     const timer = setTimeout(async () => {
       try {
         await writeTextFile(mainFilePath, getContent());
+        saveErrorShown.current = false;
       } catch (error) {
-        await message("Failed to save the .tex file: " + error, {
-          title: 'DotTex',
-          kind: 'error'
-        });
+        // Only report a save failure once per file instead of on every
+        // keystroke while the file is unwritable.
+        if (!saveErrorShown.current) {
+          saveErrorShown.current = true;
+          await message("Failed to save the .tex file: " + error, {
+            title: 'DotTex',
+            kind: 'error'
+          });
+        }
       }
     }, 500);
     return () => clearTimeout(timer);
-  }, [content, mainFilePath]);
+  }, [content, mainFilePath, loadedFilePath, getContent]);
+
+  // Flush pending edits before the window actually closes.
+  useEffect(() => {
+    const appWindow = getCurrentWindow();
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    appWindow.onCloseRequested(async (event) => {
+      const { mainFilePath, loadedFilePath } = useFileStore.getState();
+      if (!mainFilePath || loadedFilePath !== mainFilePath) return;
+
+      event.preventDefault();
+      try {
+        await writeTextFile(
+          mainFilePath,
+          useEditorStore.getState().getContent()
+        );
+      } catch (error) {
+        console.error("Failed to save before closing:", error);
+      } finally {
+        await appWindow.destroy();
+      }
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "o") {
-        e.preventDefault();
-        handleOpen();
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        handleCreate();
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        closeProject();
-      }
-      if (e.ctrlKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        buildPDF();
+      if (!e.ctrlKey && !e.metaKey) return;
+
+      switch (e.key.toLowerCase()) {
+        case "o":
+          e.preventDefault();
+          handleOpen();
+          break;
+        case "n":
+          e.preventDefault();
+          handleCreate();
+          break;
+        case "w":
+          e.preventDefault();
+          closeProject();
+          break;
+        case "s":
+          e.preventDefault();
+          buildPDF();
+          break;
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -215,9 +273,9 @@ function App() {
 
   useTectonicLogs()
   return (
-    <section className="h-screen flex flex-col bg-background">
+    <section className="h-screen flex flex-col bg-background overflow-hidden">
       <Titlebar toggleConsole={toggleConsole} />
-      <div className="flex flex-1 h-[90vh] items-center overflow-clip">
+      <div className="flex flex-1 min-h-0 items-stretch overflow-hidden">
         <Sidebar
           selected={selected}
           setSelected={setSelected}
@@ -231,7 +289,6 @@ function App() {
             panelRef={ref}
             collapsible
             minSize={150}
-            className="h-[95vh]"
             maxSize="50%"
             onResize={handlePanelResize}
           >
@@ -244,10 +301,10 @@ function App() {
                 ? <Group orientation="horizontal">
                   <Panel>
                     <Group orientation="vertical">
-                      <Panel className="flex flex-col justify-between items-center space-y-2">
+                      <Panel className="flex flex-col min-h-0">
                         <Filetab togglePreview={togglePreview} />
                         <Editor
-                          className="flex-1"
+                          className="flex-1 min-h-0"
                           theme="latex-dark"
                           language="latex"
                           height={"100%"}

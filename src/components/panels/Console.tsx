@@ -6,7 +6,7 @@ export const Console = () => {
     const bottomRef = useRef<HTMLDivElement>(null);
     const { title, logs, clearConsole } = useConsoleStore();
     useEffect(() => {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+        bottomRef.current?.scrollIntoView({ behavior: "auto" });
     }, [logs]);
     const levelStyles: Record<LogLevel, string> = {
         info: "text-slate-300",
@@ -38,7 +38,7 @@ export const Console = () => {
                         <div
                             key={log.id}
                             className={clsx(
-                                "whitespace-pre-wrap wrap-break-words",
+                                "whitespace-pre-wrap break-words",
                                 levelStyles[log.level ?? "info"]
                             )}
                         >

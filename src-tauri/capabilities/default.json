@@ -13,12 +13,24 @@
     "core:window:allow-maximize",
     "core:window:allow-unmaximize",
     "core:window:allow-close",
+    "core:window:allow-destroy",
     "core:window:allow-is-maximized",
     "core:window:allow-start-dragging",
+    "fs:default",
     "fs:allow-app-read-recursive",
-    "fs:allow-exists",
-    "fs:allow-app-write",
     "fs:allow-app-read",
+    "fs:allow-app-write",
+    "fs:allow-read-dir",
+    "fs:allow-read-file",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file",
+    "fs:allow-create",
+    "fs:allow-mkdir",
+    "fs:allow-rename",
+    "fs:allow-remove",
+    "fs:allow-copy-file",
+    "fs:allow-stat",
+    "fs:allow-exists",
     {
       "identifier": "fs:allow-desktop-read-recursive",
       "comment": "Allows recursive access if folders are on the desktop"
@@ -27,7 +39,6 @@
       "identifier": "fs:allow-home-read-recursive",
       "comment": "Allows reading subfolders nested deeply within the home directory"
     },
-    "fs:default",
     {
       "identifier": "fs:allow-exists",
       "allow": [

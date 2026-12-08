@@ -36,12 +36,14 @@ pub fn init_db() -> Result<String, String> {
 }
 #[tauri::command]
 pub fn add_to_history(path: String) -> Result<String, String> {
-    let conn = connect()?;
-    conn.execute(
-        "INSERT INTO HISTORY (path) VALUES (?1)",
-        params![path],
-    )
-    .map_err(|e| e.to_string())?;
+    let mut conn = connect()?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    // Keep one row per project so reopening it does not flood the history.
+    tx.execute("DELETE FROM HISTORY WHERE path = ?1", params![path])
+        .map_err(|e| e.to_string())?;
+    tx.execute("INSERT INTO HISTORY (path) VALUES (?1)", params![path])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok("Path added successfully".into())
 }
 

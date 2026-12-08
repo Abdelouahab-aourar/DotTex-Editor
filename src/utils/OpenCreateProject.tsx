@@ -9,50 +9,63 @@ interface OpenProjectResult {
   mainFilePath: string;
   mainFileName: string;
 }
+
+const isTexFile = (name: string) => name.toLowerCase().endsWith(".tex");
+
+const readProject = async (folderPath: string): Promise<OpenProjectResult> => {
+  const entries = await readDir(folderPath);
+  const texFiles = entries.filter(entry => isTexFile(entry.name));
+  if (texFiles.length !== 1) {
+    throw new Error(
+      texFiles.length === 0
+        ? "Folder must contain one .tex file"
+        : "Folder must contain only one .tex file"
+    );
+  }
+
+  const fileTree = await readFolderAsTree(folderPath);
+  const fileName = texFiles[0].name;
+  const filePath = await join(folderPath, fileName);
+  return { fileTree, mainFilePath: filePath, mainFileName: fileName };
+};
+
 export const OpenProject = async (): Promise<OpenProjectResult | null> => {
   const selectedPath = await open({
     multiple: false,
     directory: true,
+    // The whole project tree has to be readable, not just its top level.
+    recursive: true,
   });
   if (!selectedPath) {
     await message('No Folder Selected', { title: 'DotTex', kind: 'info' });
     return null;
   }
-  const entries = await readDir(selectedPath);
-  const texFiles = entries.filter(entry =>
-    entry.name?.toLowerCase().endsWith(".tex")
-  );
-  if (texFiles.length === 0) {
-    await message('Folder must contain one .tex file', { title: 'DotTex', kind: 'error' });
+
+  try {
+    const project = await readProject(selectedPath);
+    await invoke("add_to_history", { path: selectedPath })
+    return project;
+  } catch (error) {
+    await message(String(error), { title: 'DotTex', kind: 'error' });
     return null;
   }
-  if (texFiles.length > 1) {
-    await message('Folder must contain only one .tex file', { title: 'DotTex', kind: 'error' });
-    return null;
-  }
-  const fileTree = await readFolderAsTree(selectedPath);
-  const fileName = texFiles[0].name || "";
-  const filePath = await join(selectedPath, fileName) || "";
-  await invoke("add_to_history", { path: selectedPath })
-  return { fileTree, mainFilePath: filePath, mainFileName: fileName };
 }
 
 export const OpenProjectOnStartup = async (): Promise<OpenProjectResult | null> => {
-  const paths: string[] = await invoke("get_history");
+  let paths: string[] = [];
+  try {
+    paths = await invoke("get_history");
+  } catch (error) {
+    console.error("Could not load project history:", error);
+    return null;
+  }
+
   for (const path of paths) {
     try {
-      const entries = await readDir(path);
-      const texFiles = entries.filter(entry =>
-        entry.name?.toLowerCase().endsWith(".tex")
-      );
-      if (texFiles.length !== 1) {
-        continue;
-      }
-      const fileTree = await readFolderAsTree(path);
-      const fileName = texFiles[0].name || "";
-      const filePath = await join(path, fileName) || "";
-
-      return { fileTree, mainFilePath: filePath, mainFileName: fileName };
+      // Folders restored from history were never picked in this session, so
+      // the fs scope has to be granted again before reading or writing them.
+      await invoke("grant_project_scope", { path });
+      return await readProject(path);
     }
     catch (_) {
       continue;
@@ -65,27 +78,35 @@ export const CreateProject = async (): Promise<OpenProjectResult | null> => {
   const selectedPath = await open({
     multiple: false,
     directory: true,
+    recursive: true,
   });
   if (!selectedPath) {
     await message('No Folder Selected', { title: 'DotTex', kind: 'info' });
     return null;
   }
-  const entries = await readDir(selectedPath);
-  const texFiles = entries.filter(entry =>
-    entry.name?.toLowerCase().endsWith(".tex")
-  );
-  if (texFiles.length > 0) {
-    await message('Project already initialized you can open it using Open Project', {
+
+  try {
+    const entries = await readDir(selectedPath);
+    if (entries.some(entry => isTexFile(entry.name))) {
+      await message('Project already initialized you can open it using Open Project', {
+        title: 'DotTex',
+        kind: 'error'
+      });
+      return null;
+    }
+
+    const filePath = await join(selectedPath, 'main.tex');
+    await create(filePath);
+    await invoke("add_to_history", { path: selectedPath })
+    const fileTree = await readFolderAsTree(selectedPath);
+    return { fileTree, mainFilePath: filePath, mainFileName: "main.tex" };
+  } catch (error) {
+    await message("Failed to create the project: " + error, {
       title: 'DotTex',
       kind: 'error'
     });
     return null;
   }
-  const filePath = await join(selectedPath, 'main.tex');
-  await create(filePath);
-  await invoke("add_to_history", { path: selectedPath })
-  const fileTree = await readFolderAsTree(selectedPath);
-  return { fileTree, mainFilePath: filePath, mainFileName: "main.tex" };
 }
 export interface DirectorySchema {
   name: string;
@@ -114,7 +135,7 @@ export async function readFolderAsTree(folderPath: string): Promise<DirectorySch
         return {
           name: entry.name,
           path: newPath,
-          items: subItems[0].items
+          items: subItems[0]?.items ?? []
         };
       }
 

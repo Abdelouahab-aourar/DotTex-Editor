@@ -1,13 +1,42 @@
 import { mkdir, exists, copyFile, rename, readDir, stat, remove } from "@tauri-apps/plugin-fs";
-import { dirname, join } from "@tauri-apps/api/path";
+import { basename, dirname, join } from "@tauri-apps/api/path";
 import { message } from "@tauri-apps/plugin-dialog"
+
+const INVALID_NAME_CHARS = /[\\/]/;
+
+/**
+ * A name that can safely be used as a single path segment.
+ */
+export const isValidItemName = (name: string) =>
+  name.length > 0 &&
+  name !== "." &&
+  name !== ".." &&
+  !INVALID_NAME_CHARS.test(name);
+
+/**
+ * Returns true when `childPath` is `parentPath` itself or lives inside it.
+ * Tauri can return either separator depending on the platform, so both are
+ * normalised before comparing.
+ */
+export const isSamePathOrInside = (childPath: string, parentPath: string) => {
+  const normalise = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const child = normalise(childPath);
+  const parent = normalise(parentPath);
+  if (!child || !parent) return false;
+  return child === parent || child.startsWith(`${parent}/`);
+};
 
 export const createFolder = async (
   parentPath: string,
   folderName: string
 ) => {
   try {
-    const newFolderPath = await join(parentPath, folderName);
+    const name = folderName.trim();
+    if (!isValidItemName(name)) {
+      throw new Error("Invalid folder name");
+    }
+
+    const newFolderPath = await join(parentPath, name);
 
     const alreadyExists = await exists(newFolderPath);
     if (alreadyExists) {
@@ -32,19 +61,20 @@ export const copyItem = async (
   name: string
 ) => {
   try {
+    if (!isValidItemName(name)) {
+      throw new Error("Invalid item name");
+    }
+
     const destinationPath = await join(destinationParentPath, name);
 
-    
+    if (isSamePathOrInside(destinationPath, sourcePath)) {
+      throw new Error("Cannot copy an item into itself");
+    }
+
     if (await exists(destinationPath)) {
       throw new Error("Destination already exists");
     }
-    
-    if (destinationPath.startsWith(sourcePath + "/") ||
-      destinationPath.startsWith(sourcePath + "\\") ||
-      destinationPath === sourcePath) {
-      throw new Error("Cannot copy a folder into itself");
-    }
-    
+
     const info = await stat(sourcePath);
 
     if (info.isDirectory)
@@ -69,7 +99,15 @@ export const moveItem = async (
   name: string
 ) => {
   try {
+    if (!isValidItemName(name)) {
+      throw new Error("Invalid item name");
+    }
+
     const destinationPath = await join(destinationParentPath, name);
+
+    if (isSamePathOrInside(destinationPath, sourcePath)) {
+      throw new Error("Cannot move an item into itself");
+    }
 
     const alreadyExists = await exists(destinationPath);
     if (alreadyExists) {
@@ -93,13 +131,24 @@ export const renameItem = async (
   newName: string
 ) => {
   try {
-    const newFilePath = await join(await dirname(itemPath), newName);
+    const name = newName.trim();
+    if (!isValidItemName(name)) {
+      throw new Error("Invalid name");
+    }
+
+    const currentName = await basename(itemPath);
+    if (name === currentName) {
+      return itemPath;
+    }
+
+    const newFilePath = await join(await dirname(itemPath), name);
 
     const alreadyExists = await exists(newFilePath);
-    if (alreadyExists) throw "file with that name already exists"
+    if (alreadyExists) throw new Error("An item with that name already exists");
 
     await rename(itemPath, newFilePath);
 
+    return newFilePath;
   } catch (error) {
     await message("Failed to rename: " + error, {
       title: "DotTex",

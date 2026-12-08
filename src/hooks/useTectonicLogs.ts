@@ -1,26 +1,38 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { useConsoleStore } from "@/stores/consoleStore";
+import { useConsoleStore, type LogLevel } from "@/stores/consoleStore";
+import { useFileStore } from "@/stores/useFileStore";
+
 export function useTectonicLogs() {
     const { pushLog, clearConsole } = useConsoleStore();
+
     useEffect(() => {
+        const log = (payload: string, level: LogLevel) => {
+            const text = payload.trimEnd();
+            if (text) pushLog(text, level);
+        };
+
         const unlisteners = [
             listen<string>("tectonic-log", (e) => {
-                pushLog(e.payload, "info");
+                log(e.payload, "info");
             }),
             listen<string>("tectonic-error", (e) => {
-                pushLog(e.payload, "error");
+                log(e.payload, "error");
             }),
             listen<string>("tectonic-done", (e) => {
-                pushLog(e.payload, "success");
+                const { setBuilding, bumpPdfVersion } = useFileStore.getState();
+                setBuilding(false);
+                bumpPdfVersion();
+                log(e.payload, "success");
             }),
             listen<string>("tectonic-done-error", (e) => {
-                pushLog(e.payload, "error");
+                useFileStore.getState().setBuilding(false);
+                log(e.payload, "error");
             }),
         ];
         return () => {
             unlisteners.forEach((p) => p.then((f) => f()));
         };
-    }, []);
+    }, [pushLog]);
     return { clearConsole };
 }

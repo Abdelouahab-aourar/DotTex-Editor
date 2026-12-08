@@ -3,68 +3,135 @@ import { DirectorySchema } from "@/utils/OpenCreateProject"
 import { useFileStore } from "@/stores/useFileStore"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { ChevronRightIcon, FileIcon, FolderPlus, RotateCw } from "lucide-react"
-import { createFolder, renameItem } from "@/utils/FileTreeUtils"
-import { useState } from "react"
+import { createFolder, isSamePathOrInside, renameItem } from "@/utils/FileTreeUtils"
+import { useEffect, useState } from "react"
+import { basename } from "@tauri-apps/api/path"
 import { Input } from "../ui/input"
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { FileTreeContextMenu } from "../Dropdowns/FileTreeContextMenu"
 import { HoverCard, HoverCardTrigger, HoverCardContent } from "../ui/hover-card"
+import { useProjectActions } from "@/utils/useProjectActions"
 export function FileTree() {
-    const { folderTree, refreshTree, isProjectOpen } = useFileStore();
+    const { folderTree, refreshTree, isProjectOpen, mainFilePath } = useFileStore();
+    const { openFile } = useProjectActions();
     const [creatingInPath, setCreatingInPath] = useState<string | null>(null);
     const [newFolderName, setNewFolderName] = useState("");
     const [renamingItem, setRenamingItem] = useState<string | null>(null);
     const [newName, setNewName] = useState("");
+    const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+    const rootPath = folderTree[0]?.path;
+
+    // Keep the project root expanded when a project is opened.
+    useEffect(() => {
+        if (!rootPath) return;
+        setExpanded((prev) =>
+            prev[rootPath] ? prev : { ...prev, [rootPath]: true }
+        );
+    }, [rootPath]);
+
+    const submitRename = async (fileItem: DirectorySchema) => {
+        const name = newName.trim();
+        if (!name || name === fileItem.name) {
+            setRenamingItem(null);
+            setNewName("");
+            return;
+        }
+
+        try {
+            const newPath = await renameItem(fileItem.path, name);
+            const store = useFileStore.getState();
+            if (store.mainFilePath && isSamePathOrInside(store.mainFilePath, fileItem.path)) {
+                // The active document (or one of its parent folders) moved, so
+                // point the editor at the new location instead of letting the
+                // autosave recreate the old path.
+                const updatedPath = newPath + store.mainFilePath.slice(fileItem.path.length);
+                store.setMainFilePath(updatedPath);
+                store.setMainFileName(await basename(updatedPath));
+            }
+            setRenamingItem(null);
+            setNewName("");
+            await refreshTree();
+        } catch {
+            // renameItem already reported the failure; keep the input open so
+            // the user can correct the name.
+        }
+    };
+
+    const submitNewFolder = async (parentPath: string) => {
+        const name = newFolderName.trim();
+        if (!name) {
+            setCreatingInPath(null);
+            setNewFolderName("");
+            return;
+        }
+
+        try {
+            await createFolder(parentPath, name);
+            setCreatingInPath(null);
+            setNewFolderName("");
+            await refreshTree();
+        } catch {
+            // createFolder already reported the failure; keep the input open.
+        }
+    };
+
     const renderItem = (fileItem: DirectorySchema) => {
         const renameItemSetup = () => {
             setRenamingItem(fileItem.path);
             setNewName(fileItem.name);
         }
+        const isRoot = fileItem.path === rootPath;
         if ("items" in fileItem) {
             const createFolderSetup = () => {
                 setCreatingInPath(fileItem.path);
                 setNewFolderName("");
             }
             return (
-                <ContextMenu>
+                <ContextMenu key={fileItem.path}>
                     <ContextMenuTrigger>
-                        <Collapsible>
+                        <Collapsible
+                            open={expanded[fileItem.path] || creatingInPath === fileItem.path}
+                            onOpenChange={(open) =>
+                                setExpanded((prev) => ({ ...prev, [fileItem.path]: open }))
+                            }
+                        >
                             {
                                 renamingItem !== fileItem.path
-                                    ? <CollapsibleTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="group hover:bg-accent hover:text-accent-foreground w-full justify-between transition-none"
-                                        >
-                                            <div className="flex flex-1 space-x-1">
-                                                <ChevronRightIcon className="transition-transform group-data-[state=open]:rotate-90" />
-                                                <p>
-                                                    {fileItem.name}
-                                                </p>
-                                            </div>
+                                    ? <div className="group/row relative flex items-center">
+                                        <CollapsibleTrigger asChild>
                                             <Button
                                                 variant="ghost"
-                                                className="opacity-0 group-hover:opacity-100 transition-all duration-300"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    createFolderSetup()
-                                                }}
+                                                size="sm"
+                                                className="group w-full justify-start gap-1 pr-8"
                                             >
-                                                <FolderPlus />
+                                                <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+                                                <p className="truncate">
+                                                    {fileItem.name}
+                                                </p>
                                             </Button>
+                                        </CollapsibleTrigger>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label={`New folder in ${fileItem.name}`}
+                                            className="absolute right-1 size-6 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                createFolderSetup()
+                                            }}
+                                        >
+                                            <FolderPlus className="size-4" />
                                         </Button>
-                                    </CollapsibleTrigger>
+                                    </div>
                                     : <Input
                                         autoFocus
                                         value={newName}
                                         onChange={(e) => setNewName(e.target.value)}
+                                        onFocus={(e) => e.currentTarget.select()}
                                         onKeyDown={async (e) => {
-                                            if (e.key === "Enter" && newName.trim()) {
-                                                await renameItem(fileItem.path, newName.trim());
-                                                setRenamingItem(null);
-                                                setNewName("");
-                                                refreshTree();
+                                            if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                await submitRename(fileItem);
                                             }
 
                                             if (e.key === "Escape") {
@@ -89,11 +156,9 @@ export function FileTree() {
                                             value={newFolderName}
                                             onChange={(e) => setNewFolderName(e.target.value)}
                                             onKeyDown={async (e) => {
-                                                if (e.key === "Enter" && newFolderName.trim()) {
-                                                    await createFolder(fileItem.path, newFolderName.trim());
-                                                    setCreatingInPath(null);
-                                                    setNewFolderName("");
-                                                    refreshTree();
+                                                if (e.key === "Enter") {
+                                                    e.preventDefault();
+                                                    await submitNewFolder(fileItem.path);
                                                 }
 
                                                 if (e.key === "Escape") {
@@ -117,34 +182,43 @@ export function FileTree() {
                             </CollapsibleContent>
                         </Collapsible>
                     </ContextMenuTrigger>
-                    <FileTreeContextMenu createFolderSetup={createFolderSetup} renameItemSetup={renameItemSetup} fileItem={fileItem} />
+                    <FileTreeContextMenu
+                        createFolderSetup={createFolderSetup}
+                        renameItemSetup={renameItemSetup}
+                        fileItem={fileItem}
+                        isRoot={isRoot}
+                    />
                 </ContextMenu>
 
             )
         }
+        const isTex = fileItem.name.toLowerCase().endsWith(".tex");
+        const isActive = fileItem.path === mainFilePath;
         return (
-            <ContextMenu>
+            <ContextMenu key={fileItem.path}>
                 <ContextMenuTrigger>
                     {
                         renamingItem !== fileItem.path
                             ? <Button
-                                variant="link"
+                                variant="ghost"
                                 size="sm"
-                                className="text-foreground w-full justify-start gap-2"
+                                disabled={!isTex}
+                                title={isTex ? `Open ${fileItem.name}` : "Only .tex files can be edited"}
+                                onClick={() => openFile(fileItem.path)}
+                                className={`w-full justify-start gap-2 ${isActive ? "bg-accent text-accent-foreground font-medium" : ""}`}
                             >
-                                <FileIcon />
-                                <span className="text-text">{fileItem.name}</span>
+                                <FileIcon className="size-4 shrink-0" />
+                                <span className="truncate text-text">{fileItem.name}</span>
                             </Button>
                             : <Input
                                 autoFocus
                                 value={newName}
                                 onChange={(e) => setNewName(e.target.value)}
+                                onFocus={(e) => e.currentTarget.select()}
                                 onKeyDown={async (e) => {
-                                    if (e.key === "Enter" && newName.trim()) {
-                                        await renameItem(fileItem.path, newName.trim());
-                                        setRenamingItem(null);
-                                        setNewName("");
-                                        refreshTree();
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        await submitRename(fileItem);
                                     }
 
                                     if (e.key === "Escape") {
@@ -162,7 +236,12 @@ export function FileTree() {
 
                     }
                 </ContextMenuTrigger>
-                <FileTreeContextMenu createFolderSetup={() => null} renameItemSetup={renameItemSetup} fileItem={fileItem} />
+                <FileTreeContextMenu
+                    createFolderSetup={() => null}
+                    renameItemSetup={renameItemSetup}
+                    fileItem={fileItem}
+                    isRoot={isRoot}
+                />
             </ContextMenu>
         )
     }

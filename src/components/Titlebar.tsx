@@ -24,16 +24,19 @@ async function closeWindow() {
 export const Titlebar = ({ toggleConsole }: Props) => {
     const windowControls = [
         {
+            label: "Minimize",
             btn: Minus,
             bgColor: "bg-yellow-400",
             action: minimize
         },
         {
+            label: "Maximize",
             btn: Expand,
             bgColor: "bg-green-500",
             action: toggleMaximize
         },
         {
+            label: "Close",
             btn: X,
             bgColor: "bg-red-500",
             action: closeWindow
@@ -52,10 +55,10 @@ export const Titlebar = ({ toggleConsole }: Props) => {
                 </div>
                 <div className="flex items-center space-x-1" data-tauri-drag-region="false">
                     {
-                        tools.map((tool, key) => {
+                        tools.map((tool) => {
                             const Content = tool.Menu;
                             return (
-                                <DropdownMenu key={key}>
+                                <DropdownMenu key={tool.label}>
                                     <DropdownMenuTrigger asChild>
                                         <Button variant="ghost">{tool.label}</Button>
                                     </DropdownMenuTrigger>
@@ -67,13 +70,18 @@ export const Titlebar = ({ toggleConsole }: Props) => {
             </div>
             <div className="flex space-x-1" data-tauri-drag-region="false">
                 {
-                    windowControls.map((item, key) => {
+                    windowControls.map((item) => {
                         const Item = item.btn
                         return (
-                            <div className="w-6 h-8 cursor-pointer flex items-center justify-center" onClick={item.action}>
-                                <div key={key} className={`w-4 h-4 rounded-full ${item.bgColor} flex items-center justify-center`}>
+                            <div
+                                key={item.label}
+                                className="group w-6 h-8 cursor-pointer flex items-center justify-center"
+                                title={item.label}
+                                onClick={item.action}
+                            >
+                                <div className={`w-4 h-4 rounded-full ${item.bgColor} flex items-center justify-center`}>
                                     <Item
-                                        className="w-2.5 h-2.5 text-black/80 opacity-20 hover:opacity-100 transition-opacity"
+                                        className="w-2.5 h-2.5 text-black/80 opacity-20 group-hover:opacity-100 transition-opacity"
                                         strokeWidth={2.5}
                                     />
                                 </div>

@@ -22,6 +22,7 @@ interface EditorState {
     closeFindReplace: () => void
 
     searchResults: SearchResult[]
+    lastQuery: string
     searchInFile: (query: string) => void
     revealMatch: (range: any) => void
 
@@ -32,14 +33,7 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => ({
     editor: null,
 
-    setEditor: (editor) => {
-        set({ editor })
-
-        window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") get().closeFindReplace()
-        })
-
-    },
+    setEditor: (editor) => set({ editor }),
 
     content: "",
     getContent: () => get().content,
@@ -57,10 +51,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     closeFindReplace: () => get().editor?.trigger("keyboard", "closeFindWidget", null),
 
     searchResults: [],
+    lastQuery: "",
     searchInFile: (query) => {
         const editor = get().editor
         if (!editor || !query) {
-            set({ searchResults: [] })
+            set({ searchResults: [], lastQuery: query })
             return
         }
 
@@ -82,7 +77,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             range: m.range,
         }))
 
-        set({ searchResults: results })
+        set({ searchResults: results, lastQuery: query })
     },
 
     revealMatch: (range) => {
@@ -107,6 +102,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             () => null
         )
 
+        // Replacing changes the text length, so the cached match ranges are
+        // stale. Recompute them from the current model.
+        get().searchInFile(get().lastQuery)
+
         editor.focus()
     },
 
@@ -125,7 +124,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
         model.pushEditOperations([], edits, () => null)
 
-        set({ searchResults: [] })
+        get().searchInFile(get().lastQuery)
 
         editor.focus()
     },

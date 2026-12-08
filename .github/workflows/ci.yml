@@ -136,8 +136,14 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Let the DMG bundler honour CI=true so it passes --skip-jenkins and
+          # skips the Finder AppleScript step, which times out on macOS runners
+          # with "AppleEvent timed out (-1712)" and fails bundle_dmg.sh.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "false"
+          CI: "true"
         with:
           args: --bundles ${{ matrix.bundles }}
+          retryAttempts: 3
 
       - name: Upload installers
         uses: actions/upload-artifact@v7
